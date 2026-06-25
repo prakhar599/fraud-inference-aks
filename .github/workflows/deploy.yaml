@@ -1,0 +1,76 @@
+name: Deploy Fraud Inference
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "k8s/**"
+      - ".github/workflows/deploy.yaml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "production"
+
+env:
+  ACR_NAME: waresmediaacr
+  AKS_CLUSTER: waresmedia-prod
+  AKS_RG: rg-waresmedia-prod
+  NAMESPACE: inference
+
+jobs:
+  deploy:
+    name: Deploy to AKS
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Set AKS context
+        uses: azure/aks-set-context@v3
+        with:
+          resource-group: ${{ env.AKS_RG }}
+          cluster-name: ${{ env.AKS_CLUSTER }}
+
+      - name: Apply GPU pool manifests
+        run: |
+          kubectl apply -f k8s/gpu-pool/ -n ${{ env.NAMESPACE }}
+
+      - name: Apply CPU fallback manifests
+        run: |
+          kubectl apply -f k8s/cpu-pool/ -n ${{ env.NAMESPACE }}
+
+      - name: Apply monitoring alerts
+        run: |
+          az monitor metrics alert create \
+            --name "fraud-inference-gpu-util" \
+            --resource-group ${{ env.AKS_RG }} \
+            --condition "avg nvidia_gpu_utilization > 70" \
+            --window-size 2m \
+            --evaluation-frequency 1m \
+            --severity 2 || true
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/fraud-inference -n ${{ env.NAMESPACE }} --timeout=5m
+          kubectl rollout status deployment/fraud-inference-cpu -n ${{ env.NAMESPACE }} --timeout=3m
+
+      - name: Smoke test
+        run: |
+          POD=$(kubectl get pod -n ${{ env.NAMESPACE }} -l app=fraud-inference -o jsonpath='{.items[0].metadata.name}')
+          kubectl exec -n ${{ env.NAMESPACE }} "$POD" -- \
+            curl -sf http://localhost:8000/health && echo "Health check passed"
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "Deployment failed — triggering rollback"
+          kubectl rollout undo deployment/fraud-inference -n ${{ env.NAMESPACE }}

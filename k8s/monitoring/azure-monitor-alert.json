@@ -1,0 +1,60 @@
+{
+  "alertRules": [
+    {
+      "name": "GPU Utilization High",
+      "description": "GPU utilisation on inference nodes exceeds 70% — consider pre-scaling",
+      "severity": 2,
+      "condition": {
+        "metricName": "nvidia_gpu_utilization",
+        "metricNamespace": "Prometheus",
+        "operator": "GreaterThan",
+        "threshold": 70,
+        "timeAggregation": "Average",
+        "windowSize": "PT2M"
+      },
+      "action": "page-on-call"
+    },
+    {
+      "name": "Inference p99 Latency Warning",
+      "description": "p99 latency > 80ms — approaching 100ms SLA. Trigger scale-up review.",
+      "severity": 2,
+      "condition": {
+        "metricName": "vllm_request_latency_p99",
+        "metricNamespace": "Prometheus",
+        "operator": "GreaterThan",
+        "threshold": 80,
+        "timeAggregation": "Average",
+        "windowSize": "PT1M"
+      },
+      "action": "page-on-call"
+    },
+    {
+      "name": "Inference p99 Latency SLA Breach",
+      "description": "p99 latency > 100ms — SLA breached. Immediate response required.",
+      "severity": 0,
+      "condition": {
+        "metricName": "vllm_request_latency_p99",
+        "metricNamespace": "Prometheus",
+        "operator": "GreaterThan",
+        "threshold": 100,
+        "timeAggregation": "Average",
+        "windowSize": "PT1M"
+      },
+      "action": "page-on-call-urgent"
+    },
+    {
+      "name": "Inference Error Rate",
+      "description": "Inference error rate > 1% — model or pod health issue",
+      "severity": 1,
+      "condition": {
+        "metricName": "vllm_request_error_rate",
+        "metricNamespace": "Prometheus",
+        "operator": "GreaterThan",
+        "threshold": 1,
+        "timeAggregation": "Average",
+        "windowSize": "PT5M"
+      },
+      "action": "page-on-call"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-inference
+  namespace: inference
+  labels:
+    app: fraud-inference
+    tier: gpu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fraud-inference
+  template:
+    metadata:
+      labels:
+        app: fraud-inference
+        tier: gpu
+    spec:
+      nodeSelector:
+        agentpool: gpupool          # Targets GPU node pool in AKS
+      tolerations:
+        - key: "nvidia.com/gpu"
+          operator: "Exists"
+          effect: "NoSchedule"
+      containers:
+        - name: vllm-inference
+          image: waresmediaacr.azurecr.io/fraud-model:latest
+          args:
+            - "--model"
+            - "/models/fraud-detector-v2"
+            - "--served-model-name"
+            - "fraud-detector"
+            - "--max-model-len"
+            - "2048"
+            - "--gpu-memory-utilization"
+            - "0.85"
+            - "--port"
+            - "8000"
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: "24Gi"
+              nvidia.com/gpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          env:
+            - name: VLLM_WORKER_MULTIPROC_METHOD
+              value: "spawn"
+          volumeMounts:
+            - name: model-volume
+              mountPath: /models
+      volumes:
+        - name: model-volume
+          persistentVolumeClaim:
+            claimName: fraud-model-pvc
+      terminationGracePeriodSeconds: 60

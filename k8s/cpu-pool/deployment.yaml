@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-inference-cpu
+  namespace: inference
+  labels:
+    app: fraud-inference-cpu
+    tier: cpu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fraud-inference-cpu
+  template:
+    metadata:
+      labels:
+        app: fraud-inference-cpu
+        tier: cpu
+    spec:
+      nodeSelector:
+        agentpool: cpupool            # Targets CPU node pool
+      containers:
+        - name: inference-cpu
+          image: waresmediaacr.azurecr.io/fraud-model-cpu:latest
+          args:
+            - "--model"
+            - "/models/fraud-detector-v2"
+            - "--served-model-name"
+            - "fraud-detector"
+            - "--device"
+            - "cpu"
+            - "--port"
+            - "8000"
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: "8Gi"
+            limits:
+              cpu: "8"
+              memory: "16Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - name: model-volume
+              mountPath: /models
+      volumes:
+        - name: model-volume
+          persistentVolumeClaim:
+            claimName: fraud-model-pvc
